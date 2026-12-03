@@ -9,8 +9,8 @@ def download_data(api_url = "https://api.itresume.ru/statistics/"):
     params = {
         'client': 'Skillfactory',
         'client_key': 'M2MGWS',
-        'start': '2025-12-01 00:00:00.000000',
-        'end': '2025-12-02 00:00:00.000000'
+        'start': '2025-01-01 00:00:00.000000',
+        'end': '2025-01-02 00:00:00.000000'
     }
     try:
         response = requests.get(api_url, params=params)
@@ -26,7 +26,7 @@ data = download_data()
 
 # Создание функции для проверки валидности значений и записи валидных значений в список result для дальнейшей загрузки в БД
 def process_records(data):
-    result = []
+    processed_records = []
 
     for line in data:
         # Проверка валидности user_id
@@ -47,9 +47,6 @@ def process_records(data):
             # Добавить запись в лог
             continue
         elif line['attempt_type'] not in ('submit', 'run'):
-            # Добавить запись в лог
-            continue
-        elif not isinstance(line['attempt_type'], str):
             # Добавить запись в лог
             continue
         else:
@@ -82,11 +79,18 @@ def process_records(data):
             continue
 
         # Проверка валидности oauth_consumer_key
-        if 'oauth_consumer_key' not in line['passback_params']:
+        if 'passback_params' not in line:
+            # Добавить запись в лог
+            continue
+        elif not isinstance(line['passback_params'], str):
             # Добавить запись в лог
             continue
         else:
-            oauth_consumer_key = re.search(r"'oauth_consumer_key'\: '([^']*)'", line['passback_params']).group(1)
+            match_oauth_consumer_key = re.search(r"'oauth_consumer_key'\: '([^']*)'", line['passback_params'])
+            if match_oauth_consumer_key is None:
+                # Добавить запись в лог
+                continue
+            oauth_consumer_key = match_oauth_consumer_key.group(1)
 
         # Проверка валидности lis_result_sourcedid
         if 'passback_params' not in line:
@@ -96,14 +100,15 @@ def process_records(data):
             # Добавить запись в лог
             continue
         else:
-            match = re.search(r"'lis_result_sourcedid'\: '([^']*)'", line['passback_params'])
-            if match is None:
+            match_lis_result_sourcedid = re.search(r"'lis_result_sourcedid'\: '([^']*)'", line['passback_params'])
+            if match_lis_result_sourcedid is None:
                 # Добавить запись в лог
                 continue
-            lis_result_sourcedid = match.group(1)
+            lis_result_sourcedid = match_lis_result_sourcedid.group(1)
             if lis_result_sourcedid == '':
                 # Добавить запись в лог
                 continue
+
             # Проверка равности user_id с окончанием lis_result_sourcedid
             tail_match = re.search(r'\:([^:]+)$', lis_result_sourcedid)
             if tail_match is None:
@@ -113,43 +118,41 @@ def process_records(data):
                 # Добавить запись в лог
                 continue
 
-            # Проверка валидности 
+            # Проверка валидности lis_outcome_service_url
+            if 'passback_params' not in line:
+                # Добавить запись в лог
+                continue
+            elif not isinstance(line['passback_params'], str):
+                # Добавить запись в лог
+                continue
+            else:
+                match_lis_outcome_service_url = re.search(r"'lis_outcome_service_url'\: '([^']*)'", line['passback_params'])
+                if match_lis_outcome_service_url is None:
+                    # Добавить запись в лог
+                    continue
+                lis_outcome_service_url = match_lis_outcome_service_url.group(1)
+                if not re.match(r'https://[^/\s?#]+', lis_outcome_service_url):
+                    # Добавить запись в лог
+                    continue
+
+            # Сборка данных при отсутствии невалидных значений
+            processed_record = {
+                'user_id': line['lti_user_id'],
+                'attempt_type': line['attempt_type'],
+                'is_correct': line['is_correct'],
+                'created_at': created_at,
+                'oauth_consumer_key': oauth_consumer_key,
+                'lis_result_sourcedid': lis_result_sourcedid,
+                'lis_outcome_service_url': lis_outcome_service_url
+            }
+
+            processed_records.append(processed_record)
+
+    return processed_records
 
 
+print(len(data))
 
+processed_data = process_records(data)
 
-
-
-
-        print(user_id, attempt_type, is_correct, created_at, oauth_consumer_key, lis_result_sourcedid, sep='============')
-
-print(process_records(data))
-
-
-
-        
-        
-    
-        # oauth_consumer_key = re.search(r"'oauth_consumer_key'\: '([^']*)'", line['passback_params']).group(1)
-        # lis_result_sourcedid = re.search(r"'lis_result_sourcedid'\: '([^']*)'", line['passback_params']).group(1)
-        # lis_outcome_service_url = re.search(r"'lis_outcome_service_url'\: '([^']*)'", line['passback_params']).group(1)
-
-
-
-
-
-# test_data = {
-#     'lti_user_id': '30d79d5d7a5555d70e669f0ac9857a10', 
-#     'passback_params': 
-#         "{'oauth_consumer_key': '', "
-#         "'lis_result_sourcedid': 'course-v1:skillfactory+UNI-PYDATA+2025:lms.skillfactory.ru-9d00de18e86e45d0890dba6756ac0d2b:30d79d5d7a5555d70e669f0ac9857a10', "
-#         "'lis_outcome_service_url': 'https://lms.skillfactory.ru/courses/course-v1:skillfactory+UNI-PYDATA+2025/xblock/block-v1:skillfactory+UNI-PYDATA+2025+type@lti+block@9d00de18e86e45d0890dba6756ac0d2b/handler_noauth/grade_handler'}", 
-#     'is_correct': 1, 
-#     'attempt_type': 'submit', 
-#     'created_at': '2025-12-01 20:08:48.474975'}
-
-
-# if user_id != re.search(r'\:([^:]+)$', lis_result_sourcedid).group(1):
-#     print('Нет совпадений')
-# else:
-#     print('Все окей')
+print(len(processed_data))
