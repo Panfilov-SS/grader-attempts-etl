@@ -150,9 +150,29 @@ def process_records(data):
 
     return processed_records
 
+def load_records(processed_records):
+    # Подключение к базе данных
+    connection = psycopg2.connect(
+        host = 'localhost',
+        port = '5432',
+        database = 'grader_project',
+        user = 'sergejpanfilov'
+    )
+    cursor = connection.cursor()
 
-print(len(data))
+    # Загрузка данных в базу данных
+    insert_query = '''
+        INSERT INTO grader_attempts (user_id, oauth_consumer_key, lis_result_sourcedid, lis_outcome_service_url, is_correct, attempt_type, created_at)
+        VALUES (%(user_id)s, %(oauth_consumer_key)s, %(lis_result_sourcedid)s, %(lis_outcome_service_url)s, %(is_correct)s, %(attempt_type)s, %(created_at)s)
+'''
+    for line in processed_records[:50]:
+        cursor.execute(insert_query, line)
+    connection.commit()
+    cursor.close()
+    connection.close()
 
 processed_data = process_records(data)
+load_records(processed_data)
 
-print(len(processed_data))
+    
+    
