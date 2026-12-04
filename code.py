@@ -17,9 +17,9 @@ def download_data(api_url = "https://api.itresume.ru/statistics/"):
         response.raise_for_status()
         return response.json()
     except requests.exceptions.ConnectionError as err:
-        return err
+        raise err
     except requests.exceptions.HTTPError as err:
-        return err
+        raise err
 
 # Создание переменной с данными
 data = download_data()
@@ -151,6 +151,10 @@ def process_records(data):
     return processed_records
 
 def load_records(processed_records):
+    # Проверка списка на пустоту
+    if len(processed_records) == 0:
+        print('Данные отсутствуют')
+        return
     # Подключение к базе данных
     connection = psycopg2.connect(
         host = 'localhost',
@@ -165,7 +169,11 @@ def load_records(processed_records):
         INSERT INTO grader_attempts (user_id, oauth_consumer_key, lis_result_sourcedid, lis_outcome_service_url, is_correct, attempt_type, created_at)
         VALUES (%(user_id)s, %(oauth_consumer_key)s, %(lis_result_sourcedid)s, %(lis_outcome_service_url)s, %(is_correct)s, %(attempt_type)s, %(created_at)s)
 '''
-    for line in processed_records[:50]:
+    # Удаление данных с базы данных
+    cursor.execute('TRUNCATE TABLE grader_attempts')
+    
+    # Добавление данных в базу данных
+    for line in processed_records:
         cursor.execute(insert_query, line)
     connection.commit()
     cursor.close()
@@ -173,6 +181,3 @@ def load_records(processed_records):
 
 processed_data = process_records(data)
 load_records(processed_data)
-
-    
-    
