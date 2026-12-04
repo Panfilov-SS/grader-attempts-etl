@@ -3,6 +3,7 @@ import psycopg2
 import re
 import datetime as dt
 import logging
+from pathlib import Path
 
 # Создание функции подключения по API и получения данных
 def download_data(api_url = "https://api.itresume.ru/statistics/"):
@@ -36,6 +37,19 @@ logging.basicConfig(
     format='%(asctime)s | %(levelname)s | %(message)s'
 )
 logging.info('Скрипт запущен')
+
+# Добавление функции очистки старых логов
+def cleanup_old_logs():
+    limit = dt.date.today() - dt.timedelta(days=2)
+
+    # Проверка дат логов
+    for log in Path('logs').glob('*.log'):
+        date_log = dt.date.strptime(log.stem, '%Y-%m-%d')
+        if date_log < limit:
+            log.unlink()
+
+# Вызов функции cleanup_old_logs и удаление старых логов
+cleanup_old_logs()
 
 # Создание переменной с данными
 data = download_data()

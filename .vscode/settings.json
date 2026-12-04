@@ -1,4 +1,5 @@
 {
     "python.useEnvironmentsExtension": false,
-    "python.analysis.includeAliasesFromUserFiles": false
+    "python.analysis.includeAliasesFromUserFiles": false,
+    "editor.inlineSuggest.enabled": false
 }
