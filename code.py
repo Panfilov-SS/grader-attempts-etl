@@ -13,13 +13,29 @@ def download_data(api_url = "https://api.itresume.ru/statistics/"):
         'end': '2025-01-02 00:00:00.000000'
     }
     try:
+        logging.info('Началось скачивание данных')
         response = requests.get(api_url, params=params)
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        logging.info(f'Завершено скачивание данных. Количество записей: {len(data)}')
+        return data
     except requests.exceptions.ConnectionError as err:
-        raise err
+        logging.error(f'Не удалось подключиться к API')
+        raise
     except requests.exceptions.HTTPError as err:
-        raise err
+        logging.error(f'Сбой соединения. Код: {response.status_code}')
+        raise
+
+# Создание переменной для логов с датой запуска скрипта
+log_filename = f'logs/{dt.date.today()}.log'
+# Настройка логов
+logging.basicConfig(
+    filename=log_filename,
+    level=logging.INFO,
+    encoding="utf-8",
+    format='%(asctime)s | %(levelname)s | %(message)s'
+)
+logging.info('Скрипт запущен')
 
 # Создание переменной с данными
 data = download_data()
@@ -31,108 +47,108 @@ def process_records(data):
     for line in data:
         # Проверка валидности user_id
         if 'lti_user_id' not in line:
-            # Добавить запись в лог
+            logging.warning('Попытка пропущена. Отсутствует поле lti_user_id')
             continue
         elif not isinstance(line['lti_user_id'] , str):
-            # Добавить запись в лог
+            logging.warning('Попытка пропущена. Поле lti_user_id не является строкой')
             continue
         elif line['lti_user_id'].strip() == '':
-            # Добавить запись в лог
+            logging.warning('Попытка пропущена. Поле lti_user_id пустая строка')
             continue
         else:
             user_id = line['lti_user_id']
 
         # Проверка валидности attempt_type
         if 'attempt_type' not in line:
-            # Добавить запись в лог
+            logging.warning('Попытка пропущена. Отсутствует поле attempt_type')
             continue
         elif line['attempt_type'] not in ('submit', 'run'):
-            # Добавить запись в лог
+            logging.warning('Попытка пропущена. Поле attempt_type не содержит значение run, submit')
             continue
         else:
             attempt_type = line['attempt_type']
 
         # Проверка валидности is_correct
         if 'is_correct' not in line:
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Отсутствует поле is_correct')
             continue
         elif attempt_type == 'run' and line['is_correct'] != None:
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Поле is_correct при run содержит некорректные данные')
             continue
         elif attempt_type == 'submit' and line['is_correct'] not in (0, 1):
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Поле is_correct при submit содержит некорректные данные')
             continue
         else:
             is_correct = line['is_correct']
 
         # Проверка валидности created_at
         if 'created_at' not in line:
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Отсутствует поле created_at')
             continue
         elif not isinstance(line['created_at'], str):
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Поле created_at не является строкой')
             continue
         try:
             created_at = dt.datetime.strptime(line['created_at'], '%Y-%m-%d %H:%M:%S.%f')
         except ValueError as err:
-            # Добавить запись в лог
+            logging.warning(f'Попытка пропущена. Некрппектная дата в created_at')
             continue
 
         # Проверка валидности oauth_consumer_key
         if 'passback_params' not in line:
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Отсутствует поле passback_params')
             continue
         elif not isinstance(line['passback_params'], str):
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Поле passback_params не является строкой')
             continue
         else:
             match_oauth_consumer_key = re.search(r"'oauth_consumer_key'\: '([^']*)'", line['passback_params'])
             if match_oauth_consumer_key is None:
-                # Добавить запись в лог
+                logging.warning('Попытка пропушена. Поле oauth_consumer_key отсутствует или имеет неожиданный формат')
                 continue
             oauth_consumer_key = match_oauth_consumer_key.group(1)
 
         # Проверка валидности lis_result_sourcedid
         if 'passback_params' not in line:
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Отсутствует поле passback_params')
             continue
         elif not isinstance(line['passback_params'], str):
-            # Добавить запись в лог
+            logging.warning('Попытка пропушена. Поле passback_params не является строкой')
             continue
         else:
             match_lis_result_sourcedid = re.search(r"'lis_result_sourcedid'\: '([^']*)'", line['passback_params'])
             if match_lis_result_sourcedid is None:
-                # Добавить запись в лог
+                logging.warning('Попытка пропушена. Поле lis_result_sourcedid отсутствует или имеет неожиданный формат')
                 continue
             lis_result_sourcedid = match_lis_result_sourcedid.group(1)
             if lis_result_sourcedid == '':
-                # Добавить запись в лог
+                logging.warning('Попытка пропущена. Поле lis_result_sourcedid содержит пустую строку')
                 continue
 
             # Проверка равности user_id с окончанием lis_result_sourcedid
             tail_match = re.search(r'\:([^:]+)$', lis_result_sourcedid)
             if tail_match is None:
-                # Добавить запись в лог
+                logging.warning('Попытка пропущена. В lis_result_sourcedid нет идентификатора после последнего двоеточия')
                 continue
             elif user_id != tail_match.group(1):
-                # Добавить запись в лог
+                logging.warning('Попытка пропущена. lti_user_id не совпадает с идентификатором в конце lis_result_sourcedid')
                 continue
 
             # Проверка валидности lis_outcome_service_url
             if 'passback_params' not in line:
-                # Добавить запись в лог
+                logging.warning('Попытка пропущена. Отсутствует поле passback_params')
                 continue
             elif not isinstance(line['passback_params'], str):
-                # Добавить запись в лог
+                logging.warning('Попытка пропушена. Поле passback_params не является строкой')
                 continue
             else:
                 match_lis_outcome_service_url = re.search(r"'lis_outcome_service_url'\: '([^']*)'", line['passback_params'])
                 if match_lis_outcome_service_url is None:
-                    # Добавить запись в лог
+                    logging.warning('Попытка пропущена. Поле lis_outcome_service_url отсутствует или имеет неожиданный формат')
                     continue
                 lis_outcome_service_url = match_lis_outcome_service_url.group(1)
                 if not re.match(r'https://[^/\s?#]+', lis_outcome_service_url):
-                    # Добавить запись в лог
+                    logging.warning('Попытка пропущена. В lis_outcome_service_url ожидается https:// с непустым хостом')
                     continue
 
             # Сборка данных при отсутствии невалидных значений
@@ -153,9 +169,10 @@ def process_records(data):
 def load_records(processed_records):
     # Проверка списка на пустоту
     if len(processed_records) == 0:
-        print('Данные отсутствуют')
+        logging.info('Данные для загрузки в базу данных отсутствуют')
         return
     # Подключение к базе данных
+    logging.info('Началось подключение к базе данных')
     connection = psycopg2.connect(
         host = 'localhost',
         port = '5432',
@@ -170,14 +187,27 @@ def load_records(processed_records):
         VALUES (%(user_id)s, %(oauth_consumer_key)s, %(lis_result_sourcedid)s, %(lis_outcome_service_url)s, %(is_correct)s, %(attempt_type)s, %(created_at)s)
 '''
     # Удаление данных с базы данных
-    cursor.execute('TRUNCATE TABLE grader_attempts')
-    
-    # Добавление данных в базу данных
-    for line in processed_records:
-        cursor.execute(insert_query, line)
-    connection.commit()
-    cursor.close()
-    connection.close()
+    logging.info('Началась очистка базы данных')
+    try:
+        cursor.execute('TRUNCATE TABLE grader_attempts')
+        
+        # Добавление данных в базу данных
+        logging.info('Началась загрузка данных в базу данных')
+        for line in processed_records:
+            cursor.execute(insert_query, line)
+        connection.commit()
+        logging.info('Загрузка данных в базу данных завершена')
+    except psycopg2.Error:
+        logging.error('Не удалось загрузить данные в базу данных')
+        connection.rollback()
+        raise
+    finally:
+        cursor.close()
+        connection.close()
+
 
 processed_data = process_records(data)
+
+logging.info(f'Данные проверены. Количество валидных значений: {len(processed_data)}. Количество невалидных значений: {len(data) - len(processed_data)}')
+
 load_records(processed_data)
