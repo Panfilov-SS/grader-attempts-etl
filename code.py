@@ -5,13 +5,18 @@ import datetime as dt
 import logging
 from pathlib import Path
 import ast
+import os
 
 
 # Функция для подключения по API и получения данных
 def download_data(start, end, api_url="https://api.itresume.ru/statistics/"):
+    client_key = os.environ.get("GRADER_API_KEY")
+    if not client_key:
+        logging.error("Не задана переменная окружения GRADER_API_KEY")
+        raise RuntimeError("Не задана переменная окружения GRADER_API_KEY")
     params = {
         "client": "Skillfactory",
-        "client_key": "M2MGWS",
+        "client_key": client_key,
         "start": start,
         "end": end,
     }
