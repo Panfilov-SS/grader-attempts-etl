@@ -7,12 +7,12 @@ from pathlib import Path
 import ast
 
 # Функция для подключения по API и получения данных
-def download_data(api_url = "https://api.itresume.ru/statistics/"):
+def download_data(start, end, api_url = "https://api.itresume.ru/statistics/"):
     params = {
         'client': 'Skillfactory',
         'client_key': 'M2MGWS',
-        'start': '2025-01-01 00:00:00.000000',
-        'end': '2025-01-02 00:00:00.000000'
+        'start': start,
+        'end': end
     }
     try:
         logging.info('Началось скачивание данных')
@@ -67,8 +67,13 @@ def cleanup_old_logs():
 # Вызов функции cleanup_old_logs и удаление старых логов
 cleanup_old_logs()
 
+# Период загрузки данных
+start = '2025-01-01 00:00:00.000000'
+end = '2025-01-10 00:00:00.000000'
+
+
 # Создание переменной с данными
-data = download_data()
+data = download_data(start, end)
 
 # Функция для проверки валидности значений и записи валидных значений в список result для дальнейшей загрузки в БД
 def process_records(data):
@@ -205,11 +210,25 @@ def process_records(data):
     return processed_records
 
 # Функция для загрузки валидных данных в базу данных
-def load_records(processed_records):
+def load_records(processed_records, start, end):
     # Проверка списка на пустоту
     if len(processed_records) == 0:
         logging.info('Данные для загрузки в базу данных отсутствуют')
         return
+    
+    # Сохранение start, end как datetime 
+    start_dt = dt.datetime.strptime(start, '%Y-%m-%d %H:%M:%S.%f') 
+    end_dt = dt.datetime.strptime(end, '%Y-%m-%d %H:%M:%S.%f')
+    records_in_period = []
+
+    # Проверка данных в соответствии с выбранным периодом
+    for line in processed_records:
+        if start_dt <= line['created_at'] < end_dt:
+            records_in_period.append(line)
+    if records_in_period == []:
+        logging.info('Данные за указанный выбранный период отсутствуют')
+        return
+
     # Подключение к базе данных
     logging.info('Началось подключение к базе данных')
     connection = psycopg2.connect(
@@ -220,19 +239,25 @@ def load_records(processed_records):
     )
     cursor = connection.cursor()
 
-    # Загрузка данных в базу данных
-    insert_query = '''
-        INSERT INTO grader_attempts (user_id, oauth_consumer_key, lis_result_sourcedid, lis_outcome_service_url, is_correct, attempt_type, created_at)
-        VALUES (%(user_id)s, %(oauth_consumer_key)s, %(lis_result_sourcedid)s, %(lis_outcome_service_url)s, %(is_correct)s, %(attempt_type)s, %(created_at)s)
+    # Удаление и загрузка данных в соответствии с выбранным периодом
+    
+    delete_query = '''
+            DELETE FROM grader_attempts 
+            WHERE created_at >= %s and created_at < %s
 '''
-    # Удаление данных с базы данных
-    logging.info('Началась очистка базы данных')
+
+    insert_query = '''
+            INSERT INTO grader_attempts (user_id, oauth_consumer_key, lis_result_sourcedid, lis_outcome_service_url, is_correct, attempt_type, created_at)
+            VALUES (%(user_id)s, %(oauth_consumer_key)s, %(lis_result_sourcedid)s, %(lis_outcome_service_url)s, %(is_correct)s, %(attempt_type)s, %(created_at)s)
+    '''
+
+    logging.info('Удаляем прежние попытки за выбранный период')
     try:
-        cursor.execute('TRUNCATE TABLE grader_attempts')
+        cursor.execute(delete_query, (start, end))
         
-        # Добавление данных в базу данных
+        # Загрузка данных в базу данных
         logging.info('Началась загрузка данных в базу данных')
-        for line in processed_records:
+        for line in records_in_period:
             cursor.execute(insert_query, line)
         connection.commit()
         logging.info('Загрузка данных в базу данных завершена')
@@ -244,9 +269,8 @@ def load_records(processed_records):
         cursor.close()
         connection.close()
 
-
 processed_data = process_records(data)
 
-logging.info(f'Данные проверены. Количество валидных значений: {len(processed_data)}. Количество невалидных значений: {len(data) - len(processed_data)}')
+logging.info(f'Данные проверены. Количество валидных значений: {len(processed_data)}. Количество невалидных попыток: {len(data) - len(processed_data)}')
 
-load_records(processed_data)
+load_records(processed_data, start, end)
