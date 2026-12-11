@@ -4,6 +4,7 @@ import re
 import datetime as dt
 import logging
 from pathlib import Path
+import ast
 
 # Функция для подключения по API и получения данных
 def download_data(api_url = "https://api.itresume.ru/statistics/"):
@@ -133,36 +134,38 @@ def process_records(data):
         elif not isinstance(line['passback_params'], str):
             logging.warning('Попытка пропушена. Поле passback_params не является строкой')
             continue
-        else:
-            passback_params = line['passback_params']
+        try:
+            passback_params_dict = ast.literal_eval(line['passback_params'])
+        except (ValueError, SyntaxError) as err:
+            logging.warning(f'Попытка пропушена. Поле passback_params содержит ошибку {err}')
+            continue
+        if not isinstance(passback_params_dict, dict):
+            logging.warning('Попытка пропушена. passback_params_dict не является словарем')
+            continue
 
         # Проверка валидности oauth_consumer_key
-        match_oauth_consumer_key = re.search(r"'oauth_consumer_key'\: '([^']*)'", passback_params)
-        if match_oauth_consumer_key is None:
-            logging.warning('Попытка пропушена. Поле oauth_consumer_key отсутствует или имеет неожиданный формат')
+        if 'oauth_consumer_key' not in passback_params_dict:
+            logging.warning('Попытка пропушена. Отсутствует ключ oauth_consumer_key в словаре passback_params_dict')
             continue
-        oauth_consumer_key = match_oauth_consumer_key.group(1)
+        elif not isinstance(passback_params_dict['oauth_consumer_key'], str):
+            logging.warning('Попытка пропушена. Значение поля oauth_consumer_key не является строкой')
+            continue
+        else:
+            oauth_consumer_key = passback_params_dict['oauth_consumer_key']
 
         # Проверка валидности lis_result_sourcedid
-        match_lis_result_sourcedid = re.search(r"'lis_result_sourcedid'\: '([^']*)'", passback_params)
-        if match_lis_result_sourcedid is None:
-            logging.warning('Попытка пропушена. Поле lis_result_sourcedid отсутствует или имеет неожиданный формат')
+        if 'lis_result_sourcedid' not in passback_params_dict:
+            logging.warning('Попытка пропушена. Отсутствует ключ lis_result_sourcedid в словаре passback_params_dict')
             continue
-        lis_result_sourcedid = match_lis_result_sourcedid.group(1)
-        if lis_result_sourcedid == '':
-            logging.warning('Попытка пропущена. Поле lis_result_sourcedid содержит пустую строку')
+        elif not isinstance(passback_params_dict['lis_result_sourcedid'], str):
+            logging.warning('Попытка пропушена. Значение поля lis_result_sourcedid не является строкой')
             continue
-
-        # Проверка валидности lis_outcome_service_url
-        match_lis_outcome_service_url = re.search(r"'lis_outcome_service_url'\: '([^']*)'", passback_params)
-        if match_lis_outcome_service_url is None:
-            logging.warning('Попытка пропущена. Поле lis_outcome_service_url отсутствует или имеет неожиданный формат')
+        elif passback_params_dict['lis_result_sourcedid'].strip() == '':
+            logging.warning('Попытка пропушена. Значение поля lis_result_sourcedid является пустым')
             continue
-        lis_outcome_service_url = match_lis_outcome_service_url.group(1)
-        if not re.match(r'https://[^/\s?#]+', lis_outcome_service_url):
-            logging.warning('Попытка пропущена. В lis_outcome_service_url ожидается https:// с непустым хостом')
-            continue
-
+        else:
+            lis_result_sourcedid = passback_params_dict['lis_result_sourcedid']
+        
         # Проверка равности user_id с окончанием lis_result_sourcedid
         tail_match = re.search(r'\:([^:]+)$', lis_result_sourcedid)
         if tail_match is None:
@@ -173,6 +176,18 @@ def process_records(data):
             continue
 
 
+
+        # Проверка валидности lis_outcome_service_url
+        lis_outcome_service_url = passback_params_dict.get('lis_outcome_service_url')
+        if lis_outcome_service_url is not None:
+            if not isinstance(lis_outcome_service_url, str):
+                logging.warning('Попытка пропушена. Значение поля lis_outcome_service_url не является строкой')
+                continue
+            elif lis_outcome_service_url.strip() == '':
+                lis_outcome_service_url = None
+            elif re.match(r'https://[^/\s?#]+', lis_outcome_service_url) is None:
+                logging.warning('Попытка пропушена. Значение поля lis_outcome_service_url некорректное')
+                continue
 
         # Сборка данных при отсутствии невалидных значений
         processed_record = {
