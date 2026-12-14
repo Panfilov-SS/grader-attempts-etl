@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 import ast
 import os
+import google.auth
+from googleapiclient.discovery import build
 
 
 # Функция для подключения по API и получения данных
@@ -56,7 +58,7 @@ def cleanup_old_logs(log_dir):
             log.unlink()
 
 
-# Функция для проверки валидности значений и записи валидных значений в список result для дальнейшей загрузки в БД
+# Функция для проверки валидности значений и записи валидных значений для дальнейшей загрузки в БД
 def process_records(data):
     processed_records = []
 
@@ -232,7 +234,7 @@ def load_records(processed_records, start, end):
     end_dt = dt.datetime.strptime(end, "%Y-%m-%d %H:%M:%S.%f")
     records_in_period = []
 
-    # Проверка данных в соответствии с выбранным периодом
+    # Отбираем попытки за интервал [start, end]
     for line in processed_records:
         if start_dt <= line["created_at"] < end_dt:
             records_in_period.append(line)
@@ -250,7 +252,7 @@ def load_records(processed_records, start, end):
     # Удаление и загрузка данных в соответствии с выбранным периодом
 
     delete_query = """
-            DELETE FROM grader_attempts 
+            DELETE FROM grader_attempts
             WHERE created_at >= %s and created_at < %s
 """
 
@@ -278,6 +280,66 @@ def load_records(processed_records, start, end):
         connection.close()
 
 
+# Функция для получения дневной аналитики из базы данных и запись в google sheets
+def export_daily_summary():
+    with open("daily_summary.sql", "r", encoding="utf-8") as file:
+        select_query = file.read()
+
+    # Подключение к базе данных
+    connection = psycopg2.connect(
+        host="localhost", port="5432", database="grader_project", user="sergejpanfilov"
+    )
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(select_query)
+        summary_rows = cursor.fetchall()
+
+    finally:
+        cursor.close()
+        connection.close()
+
+    sheet_rows = [
+        [
+            "attempt_date",
+            "cnt_uniq_user",
+            "cnt_all_attempt",
+            "cnt_run",
+            "cnt_submit",
+            "cnt_is_correct",
+            "success_rate_pct",
+        ]
+    ]
+    for row in summary_rows:
+        date = row[0].isoformat()
+        if row[6] is None:
+            diff = ""
+        else:
+            diff = float(row[6])
+        sheet_row = [date, row[1], row[2], row[3], row[4], row[5], diff]
+        sheet_rows.append(sheet_row)
+
+    spreadsheet_id = os.environ["GRADER_SPREADSHEET_ID"]
+    credentials, _ = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/spreadsheets"]
+    )
+    service = build("sheets", "v4", credentials=credentials)
+
+    write_result = (
+        service.spreadsheets()
+        .values()
+        .update(
+            spreadsheetId=spreadsheet_id,
+            range="A1",
+            valueInputOption="RAW",
+            body={"values": sheet_rows},
+        )
+        .execute()
+    )
+
+    logging.info(f'Обновлено ячеек в Google Sheets: {write_result["updatedCells"]}')
+
+
 def main():
     # Создание папки для логов
     log_dir = Path("logs")
@@ -295,7 +357,7 @@ def main():
     )
     logging.info("Скрипт запущен")
 
-    # Вызов функции cleanup_old_logs и удаление старых логов
+    # Запуск функции cleanup_old_logs
     cleanup_old_logs(log_dir)
 
     # Период загрузки данных
@@ -305,13 +367,18 @@ def main():
     # Создание переменной с данными
     data = download_data(start, end)
 
+    # Запуск функции process_records
     processed_data = process_records(data)
 
     logging.info(
         f"Данные проверены. Количество валидных значений: {len(processed_data)}. Количество невалидных попыток: {len(data) - len(processed_data)}"
     )
 
+    # Запуск функции load_records
     load_records(processed_data, start, end)
+
+    # Запуск функции fetch_daily_summary
+    export_daily_summary()
 
 
 if __name__ == "__main__":
